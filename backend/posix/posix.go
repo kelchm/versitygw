@@ -131,6 +131,10 @@ type Posix struct {
 	// This is best-effort and falls back to buffered I/O when unsupported.
 	enableODirect bool
 
+	// sequentialReadHint issues best-effort posix_fadvise(POSIX_FADV_SEQUENTIAL)
+	// on Linux for buffered GET reads of at least 16 MiB.
+	sequentialReadHint bool
+
 	// enable posix level bucket name validations, not needed if the
 	// frontend handlers are already validating bucket names
 	validateBucketName bool
@@ -347,6 +351,12 @@ type PosixOpts struct {
 	// EnableODirect enables best-effort O_DIRECT for object data reads/writes.
 	// Disabled by default.
 	EnableODirect bool
+	// SequentialReadHint issues best-effort posix_fadvise(fd, 0, 0,
+	// POSIX_FADV_SEQUENTIAL) on Linux for buffered GET reads sending at least
+	// 16 MiB (including byte-range and part reads), doubling kernel read-ahead
+	// for that open file. Ignored for O_DIRECT reads and outside Linux.
+	// Disabled by default.
+	SequentialReadHint bool
 	// ValidateBucketNames enables minimal bucket name validation to prevent
 	// incorrect access to the filesystem. This is only needed if the
 	// frontend is not already validating bucket names.
@@ -559,6 +569,7 @@ func New(rootdir string, ms meta.MetadataStorer, opts PosixOpts) (*Posix, error)
 		forceNoCopyFileRange: opts.ForceNoCopyFileRange,
 		objectLockMode:       objectLockMode,
 		enableODirect:        opts.EnableODirect,
+		sequentialReadHint:   opts.SequentialReadHint,
 		validateBucketName:   opts.ValidateBucketNames,
 		encodeKeys:           encodeKeysDefault,
 		actionLimiter:        semaphore.NewWeighted(int64(concurrencyOrDefault(opts.Concurrency))),
@@ -4334,7 +4345,7 @@ func (p *Posix) getUploadPart(bucket, mpPath string, input *s3.GetPartInput) (*s
 		}
 	}
 
-	body, err := buildGetObjectBody(f, fullPartPath, start, length, size, p.enableODirect, p.ioBufferSize)
+	body, err := buildGetObjectBody(f, fullPartPath, start, length, size, p.enableODirect, p.ioBufferSize, p.sequentialReadHint)
 	if err != nil {
 		return nil, fmt.Errorf("build part body: %w", err)
 	}
@@ -4471,7 +4482,7 @@ func (p *Posix) getCompletedPart(ctx context.Context, bucket, object string, inp
 		}
 	}
 
-	body, err := buildGetObjectBody(f, upload.path, offset+start, length, upload.size, false, p.ioBufferSize)
+	body, err := buildGetObjectBody(f, upload.path, offset+start, length, upload.size, false, p.ioBufferSize, p.sequentialReadHint)
 	if err != nil {
 		return nil, fmt.Errorf("build part body: %w", err)
 	}
@@ -7576,7 +7587,7 @@ func (p *Posix) GetObjectWithPreReadFunc(ctx context.Context, input *s3.GetObjec
 	legalHold, lockMode, retainUntil := p.objectLockAttrs(f, bucket, object)
 
 	// Buffered full-object responses keep the underlying *os.File for sendfile.
-	body, err := buildGetObjectBody(f, objPath, startOffset, length, objSize, p.enableODirect, p.ioBufferSize)
+	body, err := buildGetObjectBody(f, objPath, startOffset, length, objSize, p.enableODirect, p.ioBufferSize, p.sequentialReadHint)
 	if err != nil {
 		return nil, fmt.Errorf("build get object body: %w", err)
 	}

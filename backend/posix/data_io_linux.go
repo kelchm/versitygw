@@ -51,10 +51,24 @@ func openDataRead(name string, useODirect bool) (*os.File, error) {
 	return f, nil
 }
 
-func buildGetObjectBody(f *os.File, _ string, startOffset, length, objSize int64, useODirect bool, readBufferSize int) (io.ReadCloser, error) {
+const sequentialReadHintMinSize int64 = 16 << 20 // 16 MiB
+
+// fadviseSequential is swapped out by tests to observe hints without needing
+// strace.
+var fadviseSequential = func(fd int) error {
+	return unix.Fadvise(fd, 0, 0, unix.FADV_SEQUENTIAL)
+}
+
+func buildGetObjectBody(f *os.File, _ string, startOffset, length, objSize int64, useODirect bool, readBufferSize int, sequentialReadHint bool) (io.ReadCloser, error) {
 	// openDataRead may have silently opened without O_DIRECT.
 	if useODirect && isODirectFile(f) {
 		return newODirectReader(f, startOffset, length, readBufferSize), nil
+	}
+
+	if sequentialReadHint && length >= sequentialReadHintMinSize {
+		if err := fadviseSequential(int(f.Fd())); err != nil {
+			debuglogger.Logf("posix_fadvise POSIX_FADV_SEQUENTIAL failed on %s: %v", f.Name(), err)
+		}
 	}
 
 	if startOffset == 0 && length == objSize {

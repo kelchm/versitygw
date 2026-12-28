@@ -23,7 +23,7 @@ import (
 	"github.com/versity/versitygw/backend"
 )
 
-func buildGetObjectBody(f *os.File, _ string, startOffset, length, objSize int64, _ bool, readBufferSize int) (io.ReadCloser, error) {
+func buildGetObjectBody(f *os.File, _ string, startOffset, length, objSize int64, _ bool, readBufferSize int, _ bool) (io.ReadCloser, error) {
 	if startOffset == 0 && length == objSize {
 		return f, nil
 	}

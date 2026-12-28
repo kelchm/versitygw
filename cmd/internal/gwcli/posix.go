@@ -45,6 +45,7 @@ var (
 	forceNoObjLockFile   bool
 	objectLockMode       string
 	enableODirect        bool
+	sequentialReadHint   bool
 	actionsConcurrency   int
 	ioBufferSize         int
 	defaultEtag          string
@@ -184,6 +185,12 @@ will be translated into the file /mnt/fs/gwroot/mybucket/a/b/c/myobject`,
 				EnvVars:     []string{"VGW_ENABLE_O_DIRECT"},
 				Destination: &enableODirect,
 			},
+			&cli.BoolFlag{
+				Name:        "sequential-read-hint",
+				Usage:       "issue best-effort posix_fadvise(POSIX_FADV_SEQUENTIAL) on Linux for buffered GET reads of at least 16 MiB",
+				EnvVars:     []string{"VGW_SEQUENTIAL_READ_HINT"},
+				Destination: &sequentialReadHint,
+			},
 			&cli.StringFlag{
 				Name:        "default-etag",
 				Usage:       "default ETag value returned for objects that do not have a stored etag attribute (e.g. files placed on the filesystem outside of versitygw)",
@@ -241,6 +248,7 @@ func runPosix(ctx *cli.Context) error {
 		ForceNoObjLockFile:   forceNoObjLockFile,
 		ObjectLockMode:       posix.ObjectLockMode(objectLockMode),
 		EnableODirect:        enableODirect,
+		SequentialReadHint:   sequentialReadHint,
 		ValidateBucketNames:  DisableStrictBucketNames,
 		Concurrency:          actionsConcurrency,
 		IOBufferSize:         ioBufferSize,
