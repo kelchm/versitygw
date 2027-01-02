@@ -763,37 +763,6 @@ func UnsignedStreamingPayloadTrailer_aborted_connection(s *S3Conf) error {
 	})
 }
 
-type abortedChunkedBody struct {
-	name    string
-	trailer string
-	body    []byte
-}
-
-// abortedChunkedBodies returns the decoded length of an aws-chunked payload and
-// the ways a Transfer-Encoding: chunked upload of it can be cut short or
-// malformed.
-func abortedChunkedBodies() (int64, []abortedChunkedBody, error) {
-	decoded, payload, err := constructUnsignedPaylod(65536)
-	if err != nil {
-		return 0, nil, fmt.Errorf("failed to construct the payload: %w", err)
-	}
-	cut := len(payload) / 4
-	// the HTTP chunk announces more bytes than arrive
-	midChunk := fmt.Appendf(nil, "%x\r\n%s", len(payload), payload[:cut])
-	// the HTTP chunk is complete, but its closing CRLF never arrives
-	missingCRLF := fmt.Appendf(nil, "%x\r\n%s", cut, payload[:cut])
-	// a complete HTTP chunk followed by a malformed next chunk-size line
-	malformedSize := fmt.Appendf(nil, "%x\r\n%s\r\nzz\r\n", cut, payload[:cut])
-
-	return decoded, []abortedChunkedBody{
-		{"no-trailer", "", midChunk},
-		{"crc32", "x-amz-checksum-crc32", midChunk},
-		{"crc64nvme", "x-amz-checksum-crc64nvme", midChunk},
-		{"missing-crlf", "x-amz-checksum-crc32", missingCRLF},
-		{"malformed-chunk-size", "x-amz-checksum-crc32", malformedSize},
-	}, nil
-}
-
 // UnsignedStreamingPayloadTrailer_aborted_chunked_PutObject checks that a
 // Transfer-Encoding: chunked PutObject whose stream is cut short or malformed
 // fails with IncompleteBody, creates no object and leaves an existing one
